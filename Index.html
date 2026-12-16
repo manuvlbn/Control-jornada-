@@ -12,11 +12,13 @@
 .dayedit-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.dayedit-status{font-size:12px;line-height:1.35;margin:0;flex:1}.dayedit-save{flex-shrink:0;font-size:13px;padding:8px 12px}.dayfields input[type=text]{font-variant-numeric:tabular-nums}
 
 .departure-panel{padding:10px 12px;margin:0 0 12px;background:#e8f4ee;border:1px solid #b5dacd;border-radius:12px}.departure-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.departure-pair span{display:block;font-size:12px;color:var(--muted);line-height:1.35}.departure-pair strong{display:block;font-size:clamp(16px,5vw,24px);color:var(--green);font-variant-numeric:tabular-nums;margin:4px 0;overflow-wrap:normal}.departure-note{display:block;font-size:11px;color:var(--muted);line-height:1.4;margin-top:3px}
+
+.punch-summary{font-size:13px;font-variant-numeric:tabular-nums;margin:10px 0 0;color:#dce7e8}.punch-feedback{font-size:14px;line-height:1.4;margin:8px 0 0;border-radius:10px;padding:8px 10px;background:#ffffff16;color:#fff}.punch-feedback:empty{display:none}.punch-feedback.success{background:#d6fae5;color:#16543a}.punch-feedback.warning{background:#fff0c8;color:#5c4005}.punch-feedback.error{background:#ffdfdf;color:#7a1f26}.punch-confirm{display:flex;gap:8px;margin-top:8px}.punch-confirm[hidden]{display:none}.punch-confirm button{flex:1}
 </style></head>
 <body><main>
 <header><div class="brand"><div class="mark">◷</div><div><h1>Control Jornada</h1><p id="todayLabel"></p></div><span class="pill" id="network">En línea</span></div>
 <div class="clock"><div><p id="todayState">Sin fichar</p><div id="liveTimer">00:00:00</div><p>Tiempo trabajado hoy</p><p><strong id="todayMinutes">0 h 00 min</strong> · saldo diario <strong id="todayDelta">0 h 00 min</strong></p></div><div class="status" id="saveStatus">Guardado local</div></div>
-<div class="actions"><button id="in" class="primary">Fichar entrada</button><button id="out" class="danger">Fichar salida</button><button id="meal" class="soft">Comida</button></div></header>
+<div class="actions"><button id="in" type="button" class="primary">Fichar entrada</button><button id="out" type="button" class="danger">Fichar salida</button><button id="meal" type="button" class="soft">Comida</button></div><p id="todayPunchSummary" class="punch-summary">Entrada — · Salida — · Comida —</p><p id="punchFeedback" class="punch-feedback info" role="status" aria-live="polite"></p><div id="punchActions" class="punch-confirm" hidden><button type="button" id="punchYes" class="primary">Confirmar fichaje</button><button type="button" id="punchNo" class="soft">Cancelar</button></div></header>
 <nav aria-label="Vistas" class="tabs"><button data-tab="week" aria-selected="true">Semana</button><button data-tab="month" aria-selected="false">Mes</button><button data-tab="year" aria-selected="false">Año</button><button data-tab="settings" aria-selected="false">Ajustes</button></nav>
 <section id="week" class="panel"><div class="sectionheading"><button id="prevWeek" class="arrow" aria-label="Semana anterior">‹</button><h2 id="weekLabel"></h2><button id="nextWeek" class="arrow" aria-label="Semana siguiente">›</button></div>
 <div id="weekStats" class="metrics"></div><div class="forecast"><h3>Plan para cerrar la semana</h3><div class="forecastMain"><div><span>Objetivo del viernes</span><strong id="fridayTarget">—</strong><small id="fridaySub"></small></div><div><span id="fridayLeftLabel">Pendientes del viernes</span><strong id="fridayLeft">—</strong></div></div><div class="forecastOther"><div><span id="dailyNeededLabel"></span><strong id="dailyNeeded">—</strong></div><div><span id="nextTargetLabel"></span><strong id="nextTarget">—</strong></div></div></div><div class="progress"><div id="bar"></div></div><p class="hint" id="liveNote"></p>
@@ -211,12 +213,66 @@ function refreshTotals(){
  refreshDayBalances(w);
 }
 function render(){if(tab==='week')drawWeek();if(tab==='month')drawMonth();if(tab==='year')drawYear();if(tab==='settings')drawSettings();tick()}
-function tick(){let now=new Date(),r=record(key(now));$('todayLabel').textContent=fmtDate(now,{weekday:'long',day:'numeric',month:'long'});$('todayMinutes').textContent=minFmt(Math.floor(worked(r,now)));$('todayDelta').textContent=minSigned(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayDelta').className=tone(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayState').textContent=r.incidencia!=='Trabajo'?r.incidencia:r.salida?'Jornada terminada':r.entrada?'Trabajando':'Sin fichar';let seconds=Math.floor(worked(r,now)*60);$('liveTimer').textContent=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');if(tab==='week')refreshTotals();if(tab==='month'){let [a,b]=monthBounds(month.getFullYear(),month.getMonth());metrics($('monthStats'),stats(a,b),'month')}if(tab==='year')metrics($('yearStats'),stats(new Date(year,0,1,12),new Date(year,11,31,12)),'year')}
-function punch(field){if(loadError)return announce('Primero recupera tus datos.');let n=new Date(),k=key(n),r={...record(k)},t=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');if(r.incidencia!=='Trabajo'&&!confirm('Cambiar la incidencia de hoy a Trabajo?'))return;if(field!=='entrada'&&!r.entrada){alert('Ficha primero la entrada.');return}if(field==='entrada'&&r.salida&&mins(t)>mins(r.salida)){alert('La nueva entrada sería posterior a la salida registrada. Edita el día manualmente.');return}if(field==='salida'&&mins(t)<mins(r.entrada)){alert('Salida anterior a la entrada.');return}if(r[field]&&!confirm('Ya existe un fichaje de '+field+' a las '+r[field]+'. ¿Sustituirlo por '+t+'?'))return;r[field]=t;r.incidencia='Trabajo';if(field==='comida')r.pausaMin=cfg.comida;datos[k]=r;persist();announce('Fichaje de '+field+' registrado a las '+t);render()}
+function tick(){let now=new Date(),r=record(key(now));$('todayPunchSummary').textContent='Entrada '+(r.entrada||'—')+' · Salida '+(r.salida||'—')+' · Comida '+(r.comida||'—');$('todayLabel').textContent=fmtDate(now,{weekday:'long',day:'numeric',month:'long'});$('todayMinutes').textContent=minFmt(Math.floor(worked(r,now)));$('todayDelta').textContent=minSigned(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayDelta').className=tone(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayState').textContent=r.incidencia!=='Trabajo'?r.incidencia:r.salida?'Jornada terminada':r.entrada?'Trabajando':'Sin fichar';let seconds=Math.floor(worked(r,now)*60);$('liveTimer').textContent=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');if(tab==='week')refreshTotals();if(tab==='month'){let [a,b]=monthBounds(month.getFullYear(),month.getMonth());metrics($('monthStats'),stats(a,b),'month')}if(tab==='year')metrics($('yearStats'),stats(new Date(year,0,1,12),new Date(year,11,31,12)),'year')}
+const punchNames={entrada:'entrada',salida:'salida',comida:'comida'};
+let pendingPunch=null;
+function preparePunch(field,r,t,pause){
+ if(!Object.hasOwn(punchNames,field)||!timeOK(t))return {error:'Fichaje no válido.'};
+ if(field!=='entrada'&&!r.entrada)return {error:'Ficha primero la entrada de hoy o escríbela manualmente.'};
+ if(field==='entrada'&&r.salida&&mins(t)>mins(r.salida))return {error:'Ya existe una salida a las '+r.salida+'. Para corregir esa jornada, edita las horas manualmente.'};
+ if(field!=='entrada'&&mins(t)<mins(r.entrada))return {error:'La hora actual ('+t+') es anterior a la entrada guardada ('+r.entrada+'). Revisa la jornada de hoy.'};
+ if(field==='comida'&&r.salida&&mins(t)>mins(r.salida))return {error:'La jornada ya terminó a las '+r.salida+'. Si faltó registrar la comida, edítala en la ficha del día.'};
+ const next={...r,[field]:t,incidencia:'Trabajo'};
+ if(field==='comida')next.pausaMin=pause;
+ const reasons=[];
+ if(r.incidencia!=='Trabajo')reasons.push('cambiar '+r.incidencia+' a Trabajo');
+ if(r[field]&&r[field]!==t)reasons.push('sustituir '+punchNames[field]+' de '+r[field]+' por '+t);
+ return {record:next,confirmation:reasons.length?'¿Confirmas '+reasons.join(' y ')+'?':null};
+}
+function punchNotice(message,kind='info',confirmVisible=false){
+ $('punchFeedback').textContent=message;
+ $('punchFeedback').className='punch-feedback '+kind;
+ $('punchActions').hidden=!confirmVisible;
+}
+function openCurrentWeek(d){
+ week=monday(d);tab='week';
+ document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab==='week')));
+ document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!=='week');
+ render();
+}
+function commitPunch(req){
+ pendingPunch=null;
+ if(loadError){punchNotice('No se puede fichar hasta recuperar el historial.','error');return false}
+ if(key(new Date())!==req.k){punchNotice('El día ha cambiado; pulsa el botón de nuevo.','error');return false}
+ const previous=datos[req.k],decision=preparePunch(req.field,record(req.k),req.time,cfg.comida);
+ if(decision.error){punchNotice(decision.error,'error');return false}
+ // Protect against edits between asking for confirmation and receiving it.
+ if(decision.confirmation&&decision.confirmation!==req.approved){
+  pendingPunch={...req,approved:decision.confirmation};punchNotice(decision.confirmation,'warning',true);return false;
+ }
+ datos[req.k]=decision.record;
+ if(!persist()){
+  if(previous===undefined)delete datos[req.k];else datos[req.k]=previous;
+  punchNotice('No se ha podido guardar el fichaje en el dispositivo.','error');return false;
+ }
+ punchNotice('✓ '+punchNames[req.field].charAt(0).toUpperCase()+punchNames[req.field].slice(1)+' registrada a las '+req.time+(req.field==='comida'?' · pausa '+fmt(cfg.comida):''),'success');
+ openCurrentWeek(fromKey(req.k));return true;
+}
+function punch(field){
+ pendingPunch=null;
+ if(loadError){punchNotice('Primero recupera tus datos desde Ajustes.','error');return}
+ const n=new Date(),req={field,k:key(n),time:String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')};
+ const result=preparePunch(field,record(req.k),req.time,cfg.comida);
+ if(result.error){punchNotice(result.error,'error');return}
+ if(result.confirmation){pendingPunch={...req,approved:result.confirmation};punchNotice(result.confirmation,'warning',true);return}
+ commitPunch(req);
+}
+function confirmPunch(){if(pendingPunch)commitPunch(pendingPunch)}
+function cancelPunch(){pendingPunch=null;punchNotice('Fichaje cancelado. Se conserva el registro anterior.')}
 function drawSettings(){ $('weeklyGoal').value=durationInput(cfg.targets.reduce((a,b)=>a+b,0));$('schedule').replaceChildren();cfg.targets.forEach((v,i)=>{let e=rowField(days[i]+' (h:mm)', 'text',durationInput(v),()=>{});let input=e.querySelector('input');input.placeholder='07:30';input.pattern='[0-9]{1,2}:[0-5][0-9]';input.id='target'+i;input.addEventListener('input',()=>{let targets=days.map((_,j)=>parseDuration($('target'+j)?.value||''));if(targets.every(x=>Number.isFinite(x)&&x<=1440))$('weeklyGoal').value=durationInput(targets.reduce((a,b)=>a+b,0))});$('schedule').append(e)});$('cfgEntrada').value=cfg.entrada;$('cfgSalida').value=cfg.salida;$('cfgComida').value=cfg.comida;$('credit').checked=cfg.credit;let keys=Object.keys(datos).sort();$('historyCount').textContent=keys.length?'Días registrados: '+keys.length+' · '+keys[0]+' a '+keys.at(-1):'Todavía no hay días registrados.'}
 function download(name,content,type){let url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 function csvCell(s){return '"'+String(s??'').replaceAll('"','""')+'"'}
-$('in').onclick=()=>punch('entrada');$('out').onclick=()=>punch('salida');$('meal').onclick=()=>punch('comida');
+$('in').addEventListener('click',()=>punch('entrada'));$('out').addEventListener('click',()=>punch('salida'));$('meal').addEventListener('click',()=>punch('comida'));$('punchYes').addEventListener('click',confirmPunch);$('punchNo').addEventListener('click',cancelPunch);
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(a=>a.setAttribute('aria-selected',String(a===b)));document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==tab);render()});
 $('prevWeek').onclick=()=>{week=shift(week,-7);drawWeek()};$('nextWeek').onclick=()=>{week=shift(week,7);drawWeek()};$('today').onclick=()=>{week=monday(new Date());drawWeek()};
 $('copy').onclick=()=>{if(!confirm('¿Copiar lunes a viernes de la semana anterior? Solo se rellenarán días sin registro.'))return;for(let i=0;i<5;i++){let d=shift(week,i),k=key(d),src=datos[key(shift(d,-7))];if(!datos[k]&&src)datos[k]={...src}}persist();render();announce('Semana copiada sin sobrescribir registros existentes.')};

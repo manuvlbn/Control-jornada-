@@ -10,6 +10,8 @@
 .metric strong,.forecast strong{font-size:clamp(17px,4.6vw,23px);white-space:normal;overflow-wrap:normal}.dayfigs strong{font-size:clamp(11px,3.2vw,14px);white-space:normal}.daytop strong{font-size:14px;text-align:right}.reportrow span{overflow-wrap:normal}
 
 .dayedit-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.dayedit-status{font-size:12px;line-height:1.35;margin:0;flex:1}.dayedit-save{flex-shrink:0;font-size:13px;padding:8px 12px}.dayfields input[type=text]{font-variant-numeric:tabular-nums}
+
+.departure-panel{padding:10px 12px;margin:0 0 12px;background:#e8f4ee;border:1px solid #b5dacd;border-radius:12px}.departure-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.departure-pair span{display:block;font-size:12px;color:var(--muted);line-height:1.35}.departure-pair strong{display:block;font-size:clamp(16px,5vw,24px);color:var(--green);font-variant-numeric:tabular-nums;margin:4px 0;overflow-wrap:normal}.departure-note{display:block;font-size:11px;color:var(--muted);line-height:1.4;margin-top:3px}
 </style></head>
 <body><main>
 <header><div class="brand"><div class="mark">◷</div><div><h1>Control Jornada</h1><p id="todayLabel"></p></div><span class="pill" id="network">En línea</span></div>
@@ -95,8 +97,37 @@ function weekPlan(start,now=new Date()){
  const normalDays=rows.filter(r=>r.p>0).length;
  return {rows,target,total,real,credits,targetToDate,actualToDate,pending,delta:actualToDate-targetToDate,fullDelta:total-target,fridayTarget,fridayRemaining,fridayEstimated:rows.some((r,i)=>i!==4&&r.inc==='Trabajo'&&(r.k>today&&r.p>0||r.k===today&&!r.closed&&r.p>0)),restDaily,nextTarget,next,normalAverage:normalDays?Math.round(target/normalDays):0,remainingCount:remaining.length};
 }
+function adjustedDayTarget(plan,index,now=new Date()){
+ const row=plan.rows[index],today=key(now);
+ if(!row||row.inc!=='Trabajo'||row.p<=0)return null;
+ let prior=0;
+ for(let i=0;i<index;i++){
+  const r=plan.rows[i];
+  const projected=r.inc==='Trabajo'&&!r.closed&&r.k>=today?Math.max(r.computed,r.p):r.computed;
+  prior+=projected;
+ }
+ const upcoming=plan.rows.slice(index);
+ const futureCredits=upcoming.reduce((n,r)=>n+r.credit,0);
+ const futureUnplanned=upcoming.reduce((n,r)=>n+(r.p===0?r.w:0),0);
+ const remaining=upcoming.filter(r=>r.p>0&&r.inc==='Trabajo').length;
+ return remaining?Math.max(0,Math.ceil((plan.target-prior-futureCredits-futureUnplanned)/remaining)):null;
+}
+function departureTime(entry,target,pause){
+ const start=mins(entry);if(start===null||target===null)return '—';
+ if(target<=0)return 'Objetivo cubierto';
+ const end=start+target+pause;
+ if(end>=1440)return 'Supera medianoche';
+ return String(Math.floor(end/60)).padStart(2,'0')+':'+String(end%60).padStart(2,'0');
+}
+function departureForecast(plan,index,now=new Date()){
+ const row=plan.rows[index],r=record(row.k);
+ if(row.inc!=='Trabajo'||row.p<=0)return {usual:'—',adjusted:'—',note:row.inc!=='Trabajo'?'Jornada con incidencia.':'Sin jornada prevista.'};
+ const actualEntry=!!normalizeClock(r.entrada),entry=actualEntry?r.entrada:cfg.entrada,pause=actualEntry?r.pausaMin:cfg.comida;
+ const adjusted=adjustedDayTarget(plan,index,now);
+ return {usual:departureTime(entry,row.p,pause),adjusted:departureTime(entry,adjusted,pause),note:(actualEntry?'Entrada '+entry+' · pausa registrada ':'Estimación con entrada habitual '+entry+' · pausa habitual ')+fmt(pause),adjustedTarget:adjusted};
+}
 function refreshDayBalances(plan){
- for(const r of plan.rows){
+ for(const [i,r] of plan.rows.entries()){
   const cardEl=document.getElementById('day-'+r.k);if(!cardEl)continue;
   const totalEl=cardEl.querySelector('.dayworked');
   totalEl.textContent=r.inc!=='Trabajo'?r.inc+' · '+minFmt(r.credit)+' computados':minFmt(r.w);
@@ -106,6 +137,10 @@ function refreshDayBalances(plan){
   items[1].className='dayfig '+(r.elapsed?tone(r.computed-r.p):'');
   items[2].textContent=r.acc===null?'—':minSigned(r.acc);
   items[2].className='dayfig '+(r.acc===null?'':tone(r.acc));
+  const f=departureForecast(plan,i);
+  cardEl.querySelector('.departure-usual').textContent=f.usual;
+  cardEl.querySelector('.departure-adjusted').textContent=f.adjusted;
+  cardEl.querySelector('.departure-note').textContent=f.note+(f.adjustedTarget==null?'':' · objetivo ajustado '+fmt(f.adjustedTarget));
  }
 }
 
@@ -144,7 +179,13 @@ function drawWeek(){
   for(let name of ['Previstos','Saldo diario','Saldo acumulado']){let a=document.createElement('div'),l=document.createElement('span'),v=document.createElement('strong');l.textContent=name;v.className='dayfig';v.textContent='—';a.append(l,v);figures.append(a)}
   let saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.className='dayedit-save soft';saveBtn.textContent='Guardar día';saveBtn.addEventListener('click',saveDay);
   let bottom=document.createElement('div');bottom.className='dayedit-footer';bottom.append(status,saveBtn);
-  box.append(top,figures,fields,bottom);$('days').append(box)
+  let departure=document.createElement('div');departure.className='departure-panel';
+  let pair=document.createElement('div');pair.className='departure-pair';
+  for(let [labelText,cls] of [['Salida prevista','departure-usual'],['Salida ajustada a la semana','departure-adjusted']]){
+   let tile=document.createElement('div'),lab=document.createElement('span'),val=document.createElement('strong');lab.textContent=labelText;val.className=cls;val.textContent='—';tile.append(lab,val);pair.append(tile);
+  }
+  let note=document.createElement('small');note.className='departure-note';departure.append(pair,note);
+  box.append(top,figures,departure,fields,bottom);$('days').append(box)
  }refreshTotals()
 }
 function reportRow(container,values,heading=false){let row=document.createElement('div');row.className='reportrow'+(heading?' head':'');for(let v of values){let s=document.createElement('span');s.textContent=v;row.append(s)}container.append(row)}

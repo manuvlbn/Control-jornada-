@@ -8,6 +8,8 @@
 .forecast{background:#e8f4ee;border:1px solid #b5dacd;border-radius:16px;padding:14px;margin:12px 0}.forecast h3{font-size:15px;margin:0 0 12px}.forecastMain,.forecastOther,.dayfigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.forecast span,.forecast small,.dayfigs span{display:block;color:var(--muted);font-size:12px}.forecast strong{display:block;font-size:23px;margin:4px 0;white-space:nowrap}.forecastMain{border-bottom:1px solid #b5dacd;padding-bottom:12px}.forecastOther{padding-top:12px}.dayfigs{grid-template-columns:repeat(3,minmax(0,1fr));background:#f4f8f6;padding:8px;margin-bottom:12px;border-radius:10px;gap:4px}.dayfigs strong{display:block;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.clock #todayDelta.negative{color:#ffb4a9}.clock #todayDelta.positive{color:#a7edcc}.fields button{align-self:end}
 
 .metric strong,.forecast strong{font-size:clamp(17px,4.6vw,23px);white-space:normal;overflow-wrap:normal}.dayfigs strong{font-size:clamp(11px,3.2vw,14px);white-space:normal}.daytop strong{font-size:14px;text-align:right}.reportrow span{overflow-wrap:normal}
+
+.dayedit-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.dayedit-status{font-size:12px;line-height:1.35;margin:0;flex:1}.dayedit-save{flex-shrink:0;font-size:13px;padding:8px 12px}.dayfields input[type=text]{font-variant-numeric:tabular-nums}
 </style></head>
 <body><main>
 <header><div class="brand"><div class="mark">◷</div><div><h1>Control Jornada</h1><p id="todayLabel"></p></div><span class="pill" id="network">En línea</span></div>
@@ -17,7 +19,7 @@
 <section id="week" class="panel"><div class="sectionheading"><button id="prevWeek" class="arrow" aria-label="Semana anterior">‹</button><h2 id="weekLabel"></h2><button id="nextWeek" class="arrow" aria-label="Semana siguiente">›</button></div>
 <div id="weekStats" class="metrics"></div><div class="forecast"><h3>Plan para cerrar la semana</h3><div class="forecastMain"><div><span>Objetivo del viernes</span><strong id="fridayTarget">—</strong><small id="fridaySub"></small></div><div><span id="fridayLeftLabel">Pendientes del viernes</span><strong id="fridayLeft">—</strong></div></div><div class="forecastOther"><div><span id="dailyNeededLabel"></span><strong id="dailyNeeded">—</strong></div><div><span id="nextTargetLabel"></span><strong id="nextTarget">—</strong></div></div></div><div class="progress"><div id="bar"></div></div><p class="hint" id="liveNote"></p>
 <div class="compact"><button id="today" class="soft">Semana actual</button><button id="copy" class="soft">Copiar semana anterior</button></div>
-<div id="days" class="days"></div></section>
+<p class="hint">Escribe las horas en formato de 24 h (07:38 o 1530). Los cambios válidos se guardan automáticamente; puedes pulsar Guardar día para confirmarlos.</p><div id="days" class="days"></div></section>
 <section id="month" class="panel" hidden><div class="sectionheading"><button id="prevMonth" class="arrow" aria-label="Mes anterior">‹</button><h2 id="monthLabel"></h2><button id="nextMonth" class="arrow" aria-label="Mes siguiente">›</button></div><div id="monthStats" class="metrics"></div><p class="hint">Objetivo del mes completo; el saldo a fecha de hoy solo incluye días ya transcurridos.</p><div id="monthRows" class="report"></div></section>
 <section id="year" class="panel" hidden><div class="sectionheading"><button id="prevYear" class="arrow" aria-label="Año anterior">‹</button><h2 id="yearLabel"></h2><button id="nextYear" class="arrow" aria-label="Año siguiente">›</button></div><div id="yearStats" class="metrics"></div><p class="hint">Desglose de todos los meses, incluidos los que todavía no tienen registros.</p><div id="yearRows" class="report"></div></section>
 <section id="settings" class="panel" hidden><h2>Jornada y datos</h2><p class="hint">Define tu objetivo de lunes a viernes. Por defecto, 37 h 30 min semanales; puedes modificar cada día. Los cambios del objetivo recalculan todo el historial.</p><div class="fields"><label>Objetivo semanal (h:mm)<input id="weeklyGoal" type="text" placeholder="37:30" pattern="[0-9]{1,3}:[0-5][0-9]"></label><button id="applyWeekly">Repartir entre 5 días</button></div><p class="hint">O ajusta cada día por separado:</p><div id="schedule" class="schedule"></div>
@@ -30,21 +32,29 @@ const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'
 const types=['Trabajo','Festivo','Vacaciones','Baja','Permiso','Libre'];
 const defaults={entrada:'08:00',salida:'16:00',comida:30,targets:[450,450,450,450,450,0,0],credit:true};
 const empty=()=>({entrada:'',salida:'',comida:'',incidencia:'Trabajo',pausaMin:0});
-const timeOK=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+function normalizeClock(value){
+ if(typeof value!=='string')return null;
+ let t=value.trim();if(t==='')return '';
+ if(/^\d{3,4}$/.test(t))t=t.slice(0,-2)+':'+t.slice(-2);
+ const m=t.match(/^(\d{1,2}):([0-5]\d)$/);
+ if(!m||Number(m[1])>23)return null;
+ return String(Number(m[1])).padStart(2,'0')+':'+m[2];
+}
+const timeOK=x=>normalizeClock(x)!==null&&normalizeClock(x)!=='';
 const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const fromKey=k=>{let [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d,12)};
 const dateOK=k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&key(fromKey(k))===k;
 const shift=(d,n)=>{let x=new Date(d);x.setDate(x.getDate()+n);return x};
 const monday=d=>shift(d,-(d.getDay()+6)%7);
-const mins=t=>timeOK(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):null;
+const mins=t=>{let v=normalizeClock(t);return v?Number(v.slice(0,2))*60+Number(v.slice(3)):null};
 const clamp=(v,max=1440)=>Number.isFinite(Number(v))?Math.min(max,Math.max(0,Math.round(Number(v)))):0;
 const fmt=m=>{let v=Math.round(m),n=Math.abs(v);return (v<0?'−':'')+Math.floor(n/60)+' h '+String(n%60).padStart(2,'0')+' min'};
 const signed=n=>Math.round(n)>0?'+'+fmt(n):fmt(n);
 const durationInput=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 const parseDuration=s=>{let m=String(s).trim().match(/^(\d{1,3}):([0-5]\d)$/);return m?Number(m[1])*60+Number(m[2]):NaN};
 const fmtDate=(d,o)=>d.toLocaleDateString('es-ES',o);
-function normalizeCfg(c){return {...defaults,entrada:timeOK(c?.entrada)?c.entrada:defaults.entrada,salida:timeOK(c?.salida)?c.salida:defaults.salida,comida:c?.comida==null?30:clamp(c.comida,720),targets:Array.isArray(c?.targets)&&c.targets.length===7?c.targets.map(x=>clamp(x)):defaults.targets.slice(),credit:c?.credit!==false}}
-function normalizeRecords(raw,c){if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Formato de registros no válido');let out={};for(const [k,r] of Object.entries(raw)){if(!dateOK(k)||!r||typeof r!=='object')throw Error('Registro no válido: '+k);out[k]={entrada:timeOK(r.entrada)?r.entrada:'',salida:timeOK(r.salida)?r.salida:'',comida:timeOK(r.comida)?r.comida:'',incidencia:types.includes(r.incidencia)?r.incidencia:'Trabajo',pausaMin:r.pausaMin==null?(r.comida?c.comida:0):clamp(r.pausaMin,720)}}return out}
+function normalizeCfg(c){return {...defaults,entrada:timeOK(c?.entrada)?normalizeClock(c.entrada):defaults.entrada,salida:timeOK(c?.salida)?normalizeClock(c.salida):defaults.salida,comida:c?.comida==null?30:clamp(c.comida,720),targets:Array.isArray(c?.targets)&&c.targets.length===7?c.targets.map(x=>clamp(x)):defaults.targets.slice(),credit:c?.credit!==false}}
+function normalizeRecords(raw,c){if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Formato de registros no válido');let out={};for(const [k,r] of Object.entries(raw)){if(!dateOK(k)||!r||typeof r!=='object')throw Error('Registro no válido: '+k);out[k]={entrada:normalizeClock(r.entrada)||'',salida:normalizeClock(r.salida)||'',comida:normalizeClock(r.comida)||'',incidencia:types.includes(r.incidencia)?r.incidencia:'Trabajo',pausaMin:r.pausaMin==null?(r.comida?c.comida:0):clamp(r.pausaMin,720)}}return out}
 let cfg=defaults,datos={},loadError=false;
 try{cfg=normalizeCfg(JSON.parse(localStorage.getItem('jornada_cfg')||'{}'));datos=normalizeRecords(JSON.parse(localStorage.getItem('jornada')||'{}'),cfg)}catch(e){loadError=true}
 let week=monday(new Date()),month=new Date(new Date().getFullYear(),new Date().getMonth(),1,12),year=new Date().getFullYear(),tab='week';
@@ -101,9 +111,42 @@ function refreshDayBalances(plan){
 
 function card(label,value,cls=''){let e=document.createElement('div');e.className='metric '+cls;let a=document.createElement('span');a.textContent=label;let b=document.createElement('strong');b.textContent=value;e.append(a,b);return e}
 function metrics(el,s,period){let pending=Math.max(0,s.target-s.total),delta=s.actualToDate-s.targetToDate;el.replaceChildren(card('Trabajadas'+(s.live?' (incl. hoy)':''),fmt(s.done+s.live)),card('Ausencias computadas',fmt(s.credits)),card('Total computado',fmt(s.total)),card('Objetivo '+({week:'semanal',month:'mensual',year:'anual'}[period]),fmt(s.target)),card('Horas pendientes',fmt(pending),'emphasis'),card('Saldo a fecha de hoy',signed(delta),tone(delta)))}
-function rowField(label,kind,value,onChange,options){let l=document.createElement('label');l.textContent=label;let input=document.createElement(kind==='select'?'select':'input');if(kind==='select'){for(let t of options){let op=document.createElement('option');op.value=t;op.textContent=t;input.append(op)}}else{input.type=kind;if(kind==='number'){input.min='0';input.max='720';input.step='1'}}input.value=value;input.addEventListener('change',()=>onChange(input.value));l.append(input);return l}
-function update(k,field,value){let r={...record(k)};if(field==='pausaMin')value=clamp(value,720);if(field==='comida'&&value&&!timeOK(value))return;if((field==='entrada'||field==='salida')&&value&&!timeOK(value))return;if(field==='salida'&&value&&r.entrada&&mins(value)<mins(r.entrada)){alert('La salida no puede ser anterior a la entrada. Esta aplicación registra jornadas dentro de un mismo día.');render();return}if(field==='entrada'&&value&&r.salida&&mins(value)>mins(r.salida)){alert('La entrada no puede ser posterior a la salida.');render();return}r[field]=value;datos[k]=r;persist();render()}
-function drawWeek(){let end=shift(week,6);$('weekLabel').textContent=fmtDate(week,{day:'numeric',month:'short'})+' – '+fmtDate(end,{day:'numeric',month:'short',year:'numeric'});$('days').replaceChildren();for(let i=0;i<7;i++){let d=shift(week,i),k=key(d),r=record(k),box=document.createElement('article');box.className='day'+(k===key(new Date())?' current':'');box.id='day-'+k;let top=document.createElement('div');top.className='daytop';let label=document.createElement('div');let b=document.createElement('b');b.textContent=days[i]+' ';let small=document.createElement('small');small.textContent=fmtDate(d,{day:'numeric',month:'short'});label.append(b,small);let total=document.createElement('strong');total.className='dayworked';total.textContent=minFmt(worked(r));top.append(label,total);let fields=document.createElement('div');fields.className='dayfields';fields.append(rowField('Entrada','time',r.entrada,v=>update(k,'entrada',v)),rowField('Salida','time',r.salida,v=>update(k,'salida',v)),rowField('Hora comida','time',r.comida,v=>update(k,'comida',v)),rowField('Pausa (min)','number',r.pausaMin,v=>update(k,'pausaMin',v)),rowField('Incidencia','select',r.incidencia,v=>update(k,'incidencia',v),types));let figures=document.createElement('div');figures.className='dayfigs';for(let name of ['Previstos','Saldo diario','Saldo acumulado']){let a=document.createElement('div');let l=document.createElement('span');l.textContent=name;let v=document.createElement('strong');v.className='dayfig';v.textContent='—';a.append(l,v);figures.append(a)}box.append(top,figures,fields);$('days').append(box)}refreshTotals()}
+function rowField(label,kind,value,onChange,options){let l=document.createElement('label');l.textContent=label;let input=document.createElement(kind==='select'?'select':'input');if(kind==='select'){for(let t of options){let op=document.createElement('option');op.value=t;op.textContent=t;input.append(op)}}else{input.type=kind==='clock'?'text':kind;if(kind==='clock'){input.placeholder='HH:MM';input.autocomplete='off';input.spellcheck=false;input.maxLength=5;input.inputMode='text'}if(kind==='number'){input.min='0';input.max='720';input.step='1'}}input.value=value;input.addEventListener('change',()=>onChange(input.value));l.append(input);return l}
+function validateDayEdit(values){
+ const entrada=normalizeClock(values.entrada),salida=normalizeClock(values.salida),comida=normalizeClock(values.comida);
+ if(entrada===null||salida===null||comida===null)return {error:'Usa horas en formato de 24 horas, por ejemplo 07:38 y 15:43.'};
+ if(entrada&&salida&&mins(salida)<mins(entrada))return {error:'Entrada '+entrada+' y salida '+salida+': la salida debe ser igual o posterior a la entrada.'};
+ return {record:{entrada,salida,comida,pausaMin:clamp(values.pausaMin,720),incidencia:types.includes(values.incidencia)?values.incidencia:'Trabajo'}};
+}
+function drawWeek(){
+ let end=shift(week,6);$('weekLabel').textContent=fmtDate(week,{day:'numeric',month:'short'})+' – '+fmtDate(end,{day:'numeric',month:'short',year:'numeric'});$('days').replaceChildren();
+ for(let i=0;i<7;i++){
+  let d=shift(week,i),k=key(d),r=record(k),box=document.createElement('article');
+  box.className='day'+(k===key(new Date())?' current':'');box.id='day-'+k;
+  let top=document.createElement('div');top.className='daytop';let label=document.createElement('div'),b=document.createElement('b'),small=document.createElement('small');b.textContent=days[i]+' ';small.textContent=fmtDate(d,{day:'numeric',month:'short'});label.append(b,small);
+  let total=document.createElement('strong');total.className='dayworked';total.textContent=minFmt(worked(r));top.append(label,total);
+  let fields=document.createElement('div');fields.className='dayfields';
+  let status=document.createElement('p');status.className='dayedit-status';status.setAttribute('role','status');
+  let controls={};
+  function saveDay(){
+   let values=Object.fromEntries(Object.entries(controls).map(([field,input])=>[field,input.value]));
+   let result=validateDayEdit(values);
+   if(result.error){status.textContent='Sin guardar: '+result.error;status.className='dayedit-status negative';return false}
+   if(loadError){status.textContent='No se pueden guardar datos hasta recuperar el historial.';status.className='dayedit-status negative';return false}
+   let next={...record(k),...result.record};datos[k]=next;
+   if(!persist()){status.textContent='No se ha podido guardar el día.';status.className='dayedit-status negative';return false}
+   ['entrada','salida','comida'].forEach(f=>controls[f].value=next[f]);status.textContent='Día guardado';status.className='dayedit-status positive';tick();return true;
+  }
+  for(const [field,title,kind] of [['entrada','Entrada (24 h)','clock'],['salida','Salida (24 h)','clock'],['comida','Hora comida (24 h)','clock'],['pausaMin','Pausa (min)','number'],['incidencia','Incidencia','select']]){
+   const fieldEl=rowField(title,kind,r[field],()=>saveDay(),field==='incidencia'?types:undefined);controls[field]=fieldEl.querySelector('input,select');fields.append(fieldEl);
+  }
+  let figures=document.createElement('div');figures.className='dayfigs';
+  for(let name of ['Previstos','Saldo diario','Saldo acumulado']){let a=document.createElement('div'),l=document.createElement('span'),v=document.createElement('strong');l.textContent=name;v.className='dayfig';v.textContent='—';a.append(l,v);figures.append(a)}
+  let saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.className='dayedit-save soft';saveBtn.textContent='Guardar día';saveBtn.addEventListener('click',saveDay);
+  let bottom=document.createElement('div');bottom.className='dayedit-footer';bottom.append(status,saveBtn);
+  box.append(top,figures,fields,bottom);$('days').append(box)
+ }refreshTotals()
+}
 function reportRow(container,values,heading=false){let row=document.createElement('div');row.className='reportrow'+(heading?' head':'');for(let v of values){let s=document.createElement('span');s.textContent=v;row.append(s)}container.append(row)}
 function monthBounds(y,m){return [new Date(y,m,1,12),new Date(y,m+1,0,12)]}
 function drawMonth(){let [a,b]=monthBounds(month.getFullYear(),month.getMonth());$('monthLabel').textContent=fmtDate(a,{month:'long',year:'numeric'});metrics($('monthStats'),stats(a,b),'month');let e=$('monthRows');e.replaceChildren();reportRow(e,['Día','Trabajadas','Objetivo'],true);for(let d=a;key(d)<=key(b);d=shift(d,1)){let r=record(key(d));let w=worked(r,key(d)===key(new Date())?new Date():null);reportRow(e,[fmtDate(d,{weekday:'short',day:'numeric'}),r.incidencia==='Trabajo'?fmt(w):r.incidencia+' · '+fmt(credited(d)),fmt(planned(d))])}}

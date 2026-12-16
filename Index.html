@@ -1,144 +1,150 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Control Jornada</title>
-<style>
-*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-body{margin:0;background:#;color:#;padding:16px}
-header{background:#;color:#fff;border-radius:16px;padding:16px}
-header h1{margin:0;font-size:22px}
-header p{margin:6px 0 0;opacity:.8;font-size:13px}
-.card{background:#fff;border-radius:16px;padding:16px;margin-top:12px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
-.row{display:flex;gap:8px;flex-wrap:wrap}
-button{border:0;border-radius:999px;padding:12px 16px;font-weight:700;cursor:pointer}
-.btn-main{background:#;color:#fff;font-size:16px;flex:1}
-.btn-stop{background:#;color:#fff;font-size:16px;flex:1}
-.btn-sec{background:#}
-.btn-dark{background:#;color:#fff}
-input,select{padding:10px;border:1px solid #;border-radius:10px;width:100%}
-table{width:100%;border-collapse:collapse;margin-top:10px}
-th,td{padding:8px;text-align:left;font-size:13px;border-bottom:1px solid #}
-th{background:#}
-.small{font-size:12px;color:#}
-.badge{background:#;color:#166534;padding:4px 8px;border-radius:999px;font-size:12px;font-weight:700}
-.live{font-size:28px;font-weight:800}
-@media print{body{background:#fff} button,.no-print{display:none!important}.card{box-shadow:none;border:1px solid #ddd}}
-</style>
-</head>
-<body>
-<header>
-<h1>🕒 Control Jornada</h1>
-<p id="saveStatus">✓ Guardado automático</p>
-<p>Hoy: <b id="todayLabel"></b> <span class="badge" id="todayState">Sin fichar</span></p>
-<div class="live" id="liveTimer">00:00:00</div>
-<p class="small">Tiempo trabajado hoy en vivo</p>
-</header>
-<div class="card">
-<div class="row">
-<button class="btn-main" onclick="fichar('entrada')">▶ Fichar entrada</button>
-<button class="btn-stop" onclick="fichar('salida')">■ Fichar salida</button>
-<button class="btn-sec" onclick="fichar('comida')">🍽 Comida</button>
-</div>
-<div class="row" style="margin-top:10px">
-<button class="btn-sec" onclick="cambiarSemana(-1)">◀ Semana anterior</button>
-<button class="btn-sec" onclick="irHoy()">📅 Hoy</button>
-<button class="btn-sec" onclick="cambiarSemana(1)">Semana siguiente ▶</button>
-<button class="btn-sec" onclick="copiarSemanaAnterior()">📋 Copiar semana anterior</button>
-</div>
-</div>
-<div class="card">
-<h3 style="margin:0">Semana del <span id="weekLabel"></span></h3>
-<p class="small">Edita la hora si te equivocas, se guarda solo.</p>
-<table>
-<thead><tr><th>Día</th><th>Entrada</th><th>Salida</th><th>Comida</th><th>Incidencia</th><th>Total</th></tr></thead>
-<tbody id="tbody"></tbody>
-</table>
-<p><b>Total semana: <span id="totalSemana">0h 00m</span></b></p>
-</div>
-<div class="card no-print">
-<h3 style="margin:0">Configuración</h3>
-<div class="row" style="margin-top:10px">
-<div style="flex:1"><label class="small">Hora entrada habitual</label><input id="cfgEntrada" value="08:00" onchange="guardarCfg()"></div>
-<div style="flex:1"><label class="small">Hora salida habitual</label><input id="cfgSalida" value="16:00" onchange="guardarCfg()"></div>
-<div style="flex:1"><label class="small">Minutos comida</label><input id="cfgComida" type="number" value="30" onchange="guardarCfg()"></div>
-</div>
-<div class="row" style="margin-top:12px">
-<button class="btn-dark" onclick="exportCSV()">⬇ Exportar CSV</button>
-<button class="btn-sec" onclick="window.print()">🖨 PDF / Imprimir</button>
-<button class="btn-sec" onclick="descargarBackup()">⬇ Copia JSON</button>
-<button class="btn-sec" onclick="document.getElementById('fileRestore').click()">⬆ Restaurar copia</button>
-<input type="file" id="fileRestore" hidden accept=".json" onchange="restaurarBackup(event)">
-<button class="btn-sec" onclick="borrarTodo()">🗑 Borrar todo</button>
-</div>
-<p class="small">La copia JSON es vital: si borras el caché del móvil sin copia, pierdes los datos.</p>
-</div>
-<script>
-let datos = JSON.parse(localStorage.getItem('jornada')||'{}');
-let cfg = JSON.parse(localStorage.getItem('jornada_cfg')||'{"entrada":"08:00","salida":"16:00","comida":30}');
-let fechaBase = new Date();
-function fmtFecha(d){return d.toISOString().slice(0,10)}
-function horaAHoy(h){if(!h) return null; let [hh,mm]=h.split(':'); let d=new Date(); d.setHours(hh,mm,0,0); return d}
-function minutosEntre(a,b){if(!a||!b) return 0; let da=horaAHoy(a), db=horaAHoy(b); return Math.max(0, Math.round((db-da)/60000));}
-function fmtMin(m){let h=Math.floor(m/60), mm=m%60; return h+'h '+String(mm).padStart(2,'0')+'m'}
-function lunesDe(d){let x=new Date(d); let dia=(x.getDay()+6)%7; x.setDate(x.getDate()-dia); x.setHours(0,0,0,0); return x}
-function guardar(){localStorage.setItem('jornada',JSON.stringify(datos)); localStorage.setItem('jornada_cfg',JSON.stringify(cfg)); let el=document.getElementById('saveStatus'); el.textContent='✓ Guardado automático '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); render();}
-function guardarCfg(){cfg.entrada=document.getElementById('cfgEntrada').value; cfg.salida=document.getElementById('cfgSalida').value; cfg.comida=parseInt(document.getElementById('cfgComida').value||30); guardar();}
-function fichar(tipo){
-let hoy=fmtFecha(new Date()); if(!datos[hoy]) datos[hoy]={entrada:'',salida:'',comida:'',incidencia:'Trabajo'};
-let ahora=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
-if(tipo==='entrada') datos[hoy].entrada=ahora;
-if(tipo==='salida') datos[hoy].salida=ahora;
-if(tipo==='comida') datos[hoy].comida=ahora;
-guardar(); alert('Fichado '+tipo+' a las '+ahora);
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142d36"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Control Jornada</title><style>:root{color-scheme:light;--ink:#19323a;--muted:#60767b;--green:#006b56;--pale:#eaf4ef;--border:#dce7e5;--paper:#f0f5f4;--red:#a63836}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:760px;margin:auto;padding:max(14px,env(safe-area-inset-top)) 14px max(26px,env(safe-area-inset-bottom))}header{background:#142d36;color:white;border-radius:22px;padding:20px}.brand,.clock,.sectionheading,.compact{display:flex;align-items:center;gap:12px}.brand>div:nth-child(2){flex:1}.mark{font-size:30px;background:#31515b;border-radius:12px;width:42px;text-align:center}h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.4px}h2{font-size:18px}.brand p,.clock p{color:#c0d2d3;font-size:13px}.pill{font-size:11px;border:1px solid #769091;border-radius:100px;padding:4px 8px;white-space:nowrap}.clock{justify-content:space-between;margin:22px 0}.clock #liveTimer{font-size:clamp(34px,10vw,50px);font-weight:750;line-height:1.15;letter-spacing:-1px;font-variant-numeric:tabular-nums}.status{font-size:11px;max-width:100px;color:#c0d2d3;text-align:right}.actions,.metrics,.fields,.backup,.schedule{display:grid;gap:8px}.actions{grid-template-columns:1fr 1fr}.actions .soft{grid-column:span 2;background:#31515b;color:white}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:11px 12px;min-height:44px;background:#e6eeed;color:var(--ink);font-weight:650;cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #49a995;outline-offset:2px}.primary{background:var(--green);color:white}.danger{background:var(--red);color:white}.soft{background:#e5efeb}.tabs{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0 9px;gap:4px;background:#dfe9e7;padding:4px;border-radius:14px}.tabs button{background:transparent;padding:9px 3px}.tabs button[aria-selected=true]{background:white;box-shadow:0 1px 5px #19323a19}.panel{background:white;border:1px solid var(--border);border-radius:20px;padding:15px}.sectionheading{justify-content:space-between;margin-bottom:15px}.sectionheading h2{text-align:center}.arrow{font-size:25px;line-height:1;padding:5px 15px;flex-shrink:0}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0}.metric{border:1px solid var(--border);border-radius:14px;padding:11px;background:#f8faf9}.metric.emphasis{background:var(--pale);border-color:#b9daca}.metric span{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:clamp(19px,5vw,25px);font-variant-numeric:tabular-nums;display:block;margin-top:3px;white-space:nowrap}.negative{color:var(--red)}.positive{color:var(--green)}.progress{height:8px;background:#e1eae8;border-radius:10px;overflow:hidden}.progress>div{height:100%;background:#16866e;border-radius:10px;width:0}.hint{font-size:12px;color:var(--muted);margin:9px 0}.compact{gap:7px;flex-wrap:wrap;margin:15px 0}.compact button{flex:1;font-size:13px}.days{display:grid;gap:9px}.day{border:1px solid var(--border);border-radius:14px;padding:12px}.day.current{border-color:#3a967f}.daytop{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.daytop small{color:var(--muted)}.daytop strong{font-variant-numeric:tabular-nums}.dayfields,.fields,.schedule{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dayfields label,.fields label,.schedule label{font-size:12px;color:var(--muted);display:block;min-width:0}input,select{display:block;width:100%;min-width:0;max-width:100%;min-height:42px;padding:8px;border:1px solid #cddbd9;background:#fff;border-radius:9px;color:var(--ink);font-size:16px;margin-top:4px}input[type=checkbox]{width:20px;min-height:20px;margin:0;flex-shrink:0;accent-color:var(--green)}.check{display:flex;gap:10px;align-items:center;margin:15px 0;font-size:14px}.fields{margin-top:16px}.backup{grid-template-columns:repeat(2,minmax(0,1fr))}.report{display:grid;gap:6px;margin-top:14px}.reportrow{display:grid;grid-template-columns:1.1fr repeat(2,1fr);gap:5px;align-items:center;padding:11px 7px;border-bottom:1px solid var(--border);font-size:13px}.reportrow span:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.reportrow.head{font-weight:bold;color:var(--muted);font-size:11px}hr{border:0;border-top:1px solid var(--border);margin:23px 0}#message{font-size:13px;color:var(--green);margin:10px 0} [hidden]{display:none!important}@media(min-width:570px){.actions{grid-template-columns:1fr 1fr 1fr}.actions .soft{grid-column:auto}.metrics{grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}.dayfields{grid-template-columns:repeat(4,minmax(0,1fr))}}@media print{body{background:white}main{max-width:none;padding:0}header,.tabs,button,.hint,#message,.compact{display:none!important}.panel{border:0;padding:0}.day{break-inside:avoid}.reportrow{break-inside:avoid}input,select{appearance:none;border:0;padding:0;min-height:0}}
+
+.forecast{background:#e8f4ee;border:1px solid #b5dacd;border-radius:16px;padding:14px;margin:12px 0}.forecast h3{font-size:15px;margin:0 0 12px}.forecastMain,.forecastOther,.dayfigs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.forecast span,.forecast small,.dayfigs span{display:block;color:var(--muted);font-size:12px}.forecast strong{display:block;font-size:23px;margin:4px 0;white-space:nowrap}.forecastMain{border-bottom:1px solid #b5dacd;padding-bottom:12px}.forecastOther{padding-top:12px}.dayfigs{grid-template-columns:repeat(3,minmax(0,1fr));background:#f4f8f6;padding:8px;margin-bottom:12px;border-radius:10px;gap:4px}.dayfigs strong{display:block;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.clock #todayDelta.negative{color:#ffb4a9}.clock #todayDelta.positive{color:#a7edcc}.fields button{align-self:end}
+
+.metric strong,.forecast strong{font-size:clamp(17px,4.6vw,23px);white-space:normal;overflow-wrap:normal}.dayfigs strong{font-size:clamp(11px,3.2vw,14px);white-space:normal}.daytop strong{font-size:14px;text-align:right}.reportrow span{overflow-wrap:normal}
+</style></head>
+<body><main>
+<header><div class="brand"><div class="mark">◷</div><div><h1>Control Jornada</h1><p id="todayLabel"></p></div><span class="pill" id="network">En línea</span></div>
+<div class="clock"><div><p id="todayState">Sin fichar</p><div id="liveTimer">00:00:00</div><p>Tiempo trabajado hoy</p><p><strong id="todayMinutes">0 h 00 min</strong> · saldo diario <strong id="todayDelta">0 h 00 min</strong></p></div><div class="status" id="saveStatus">Guardado local</div></div>
+<div class="actions"><button id="in" class="primary">Fichar entrada</button><button id="out" class="danger">Fichar salida</button><button id="meal" class="soft">Comida</button></div></header>
+<nav aria-label="Vistas" class="tabs"><button data-tab="week" aria-selected="true">Semana</button><button data-tab="month" aria-selected="false">Mes</button><button data-tab="year" aria-selected="false">Año</button><button data-tab="settings" aria-selected="false">Ajustes</button></nav>
+<section id="week" class="panel"><div class="sectionheading"><button id="prevWeek" class="arrow" aria-label="Semana anterior">‹</button><h2 id="weekLabel"></h2><button id="nextWeek" class="arrow" aria-label="Semana siguiente">›</button></div>
+<div id="weekStats" class="metrics"></div><div class="forecast"><h3>Plan para cerrar la semana</h3><div class="forecastMain"><div><span>Objetivo del viernes</span><strong id="fridayTarget">—</strong><small id="fridaySub"></small></div><div><span id="fridayLeftLabel">Pendientes del viernes</span><strong id="fridayLeft">—</strong></div></div><div class="forecastOther"><div><span id="dailyNeededLabel"></span><strong id="dailyNeeded">—</strong></div><div><span id="nextTargetLabel"></span><strong id="nextTarget">—</strong></div></div></div><div class="progress"><div id="bar"></div></div><p class="hint" id="liveNote"></p>
+<div class="compact"><button id="today" class="soft">Semana actual</button><button id="copy" class="soft">Copiar semana anterior</button></div>
+<div id="days" class="days"></div></section>
+<section id="month" class="panel" hidden><div class="sectionheading"><button id="prevMonth" class="arrow" aria-label="Mes anterior">‹</button><h2 id="monthLabel"></h2><button id="nextMonth" class="arrow" aria-label="Mes siguiente">›</button></div><div id="monthStats" class="metrics"></div><p class="hint">Objetivo del mes completo; el saldo a fecha de hoy solo incluye días ya transcurridos.</p><div id="monthRows" class="report"></div></section>
+<section id="year" class="panel" hidden><div class="sectionheading"><button id="prevYear" class="arrow" aria-label="Año anterior">‹</button><h2 id="yearLabel"></h2><button id="nextYear" class="arrow" aria-label="Año siguiente">›</button></div><div id="yearStats" class="metrics"></div><p class="hint">Desglose de todos los meses, incluidos los que todavía no tienen registros.</p><div id="yearRows" class="report"></div></section>
+<section id="settings" class="panel" hidden><h2>Jornada y datos</h2><p class="hint">Define tu objetivo de lunes a viernes. Por defecto, 37 h 30 min semanales; puedes modificar cada día. Los cambios del objetivo recalculan todo el historial.</p><div class="fields"><label>Objetivo semanal (h:mm)<input id="weeklyGoal" type="text" placeholder="37:30" pattern="[0-9]{1,3}:[0-5][0-9]"></label><button id="applyWeekly">Repartir entre 5 días</button></div><p class="hint">O ajusta cada día por separado:</p><div id="schedule" class="schedule"></div>
+<div class="fields"><label>Entrada habitual<input id="cfgEntrada" type="time"></label><label>Salida habitual<input id="cfgSalida" type="time"></label><label>Comida habitual (min)<input id="cfgComida" type="number" min="0" max="720" step="1"></label></div>
+<label class="check"><input id="credit" type="checkbox"> Computar festivos, vacaciones, días libres, bajas y permisos como jornada completa, sin contarlos como trabajo real.</label>
+<button class="primary" id="saveCfg">Guardar ajustes</button><hr><h2>Historial y copias</h2><p class="hint" id="historyCount"></p><div class="backup"><button id="csv">Exportar CSV completo</button><button id="print">Imprimir vista / PDF</button><button id="backup">Guardar copia JSON</button><button id="restore">Restaurar copia JSON</button><input id="fileRestore" type="file" accept=".json,application/json" hidden><button id="erase" class="danger">Borrar historial</button></div><p class="hint">Tus datos se guardan en este dispositivo, no en GitHub. Guarda copias JSON en Archivos/iCloud; al instalar la app puede ser necesario restaurar una copia de Safari.</p><p id="offlineStatus" class="hint"></p></section>
+<p id="message" role="status" aria-live="polite"></p></main><script>'use strict';
+const $=id=>document.getElementById(id);
+const days=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const types=['Trabajo','Festivo','Vacaciones','Baja','Permiso','Libre'];
+const defaults={entrada:'08:00',salida:'16:00',comida:30,targets:[450,450,450,450,450,0,0],credit:true};
+const empty=()=>({entrada:'',salida:'',comida:'',incidencia:'Trabajo',pausaMin:0});
+const timeOK=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const fromKey=k=>{let [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d,12)};
+const dateOK=k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&key(fromKey(k))===k;
+const shift=(d,n)=>{let x=new Date(d);x.setDate(x.getDate()+n);return x};
+const monday=d=>shift(d,-(d.getDay()+6)%7);
+const mins=t=>timeOK(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):null;
+const clamp=(v,max=1440)=>Number.isFinite(Number(v))?Math.min(max,Math.max(0,Math.round(Number(v)))):0;
+const fmt=m=>{let v=Math.round(m),n=Math.abs(v);return (v<0?'−':'')+Math.floor(n/60)+' h '+String(n%60).padStart(2,'0')+' min'};
+const signed=n=>Math.round(n)>0?'+'+fmt(n):fmt(n);
+const durationInput=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const parseDuration=s=>{let m=String(s).trim().match(/^(\d{1,3}):([0-5]\d)$/);return m?Number(m[1])*60+Number(m[2]):NaN};
+const fmtDate=(d,o)=>d.toLocaleDateString('es-ES',o);
+function normalizeCfg(c){return {...defaults,entrada:timeOK(c?.entrada)?c.entrada:defaults.entrada,salida:timeOK(c?.salida)?c.salida:defaults.salida,comida:c?.comida==null?30:clamp(c.comida,720),targets:Array.isArray(c?.targets)&&c.targets.length===7?c.targets.map(x=>clamp(x)):defaults.targets.slice(),credit:c?.credit!==false}}
+function normalizeRecords(raw,c){if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Formato de registros no válido');let out={};for(const [k,r] of Object.entries(raw)){if(!dateOK(k)||!r||typeof r!=='object')throw Error('Registro no válido: '+k);out[k]={entrada:timeOK(r.entrada)?r.entrada:'',salida:timeOK(r.salida)?r.salida:'',comida:timeOK(r.comida)?r.comida:'',incidencia:types.includes(r.incidencia)?r.incidencia:'Trabajo',pausaMin:r.pausaMin==null?(r.comida?c.comida:0):clamp(r.pausaMin,720)}}return out}
+let cfg=defaults,datos={},loadError=false;
+try{cfg=normalizeCfg(JSON.parse(localStorage.getItem('jornada_cfg')||'{}'));datos=normalizeRecords(JSON.parse(localStorage.getItem('jornada')||'{}'),cfg)}catch(e){loadError=true}
+let week=monday(new Date()),month=new Date(new Date().getFullYear(),new Date().getMonth(),1,12),year=new Date().getFullYear(),tab='week';
+function announce(t){$('message').textContent=t}
+function persist(){if(loadError){announce('No se guardó: los datos originales no se pudieron leer. Recupera una copia válida.');return false}try{localStorage.setItem('jornada',JSON.stringify(datos));localStorage.setItem('jornada_cfg',JSON.stringify(cfg));$('saveStatus').textContent='Guardado '+new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});return true}catch(e){announce('No se pudo guardar. Exporta una copia JSON inmediatamente.');return false}}
+function record(k){return datos[k]||empty()}
+function worked(r,now=null){if(r.incidencia!=='Trabajo'||mins(r.entrada)===null)return 0;let e=mins(r.entrada),s=mins(r.salida);if(s===null){if(!now)return 0;s=now.getHours()*60+now.getMinutes()+now.getSeconds()/60}return Math.max(0,s-e-r.pausaMin)}
+function planned(d){return cfg.targets[(d.getDay()+6)%7]}
+function credited(d){return cfg.credit&&record(key(d)).incidencia!=='Trabajo'?planned(d):0}
+function stats(start,end,now=new Date()){let total=0,target=0,targetToDate=0,done=0,live=0,credits=0,actualToDate=0;for(let d=new Date(start);key(d)<=key(end);d=shift(d,1)){let k=key(d),r=record(k),p=planned(d),credit=credited(d);target+=p;if(k<=key(now))targetToDate+=p;let w=worked(r);done+=w;let running=k===key(now)&&!r.salida?worked(r,now):0;live+=running;credits+=credit;total+=w+running+credit;if(k<=key(now))actualToDate+=w+running+credit}return {total,target,targetToDate,done,live,credits,actualToDate}}
+const minFmt=fmt;
+const minSigned=signed;
+const tone=n=>n<0?'negative':n>0?'positive':'';
+function dailyActual(d,now){let r=record(key(d));return Math.floor(worked(r,key(d)===key(now)?now:null))}
+function weekPlan(start,now=new Date()){
+ const today=key(now), rows=[];
+ let target=0,total=0,targetToDate=0,actualToDate=0,real=0,credits=0;
+ for(let i=0;i<7;i++){
+  const d=shift(start,i),k=key(d),r=record(k),p=planned(d),w=dailyActual(d,now),credit=credited(d),computed=w+credit,elapsed=k<=today;
+  target+=p; total+=computed;real+=w;credits+=credit;
+  if(elapsed){targetToDate+=p;actualToDate+=computed}
+  rows.push({k,p,w,credit,computed,elapsed,closed:!!r.salida,inc:r.incidencia,has:!!r.entrada&&!!r.salida,acc:elapsed?actualToDate-targetToDate:null});
+ }
+ const fri=rows[4],pending=Math.max(0,target-total);
+ // Forecast Friday assuming each unfinished non-Friday workday meets its normal target.
+ const otherProjected=rows.reduce((sum,r,i)=>{
+  if(i===4)return sum;
+  const predictable=r.inc==='Trabajo'&&(r.k>today||(r.k===today&&!r.closed));
+  return sum+(predictable?Math.max(r.computed,r.p):r.computed)
+ },0);
+ const fridayTarget=fri.credit>0?fri.credit:fri.p>0&&fri.inc==='Trabajo'?Math.max(0,target-otherProjected):null;
+ const fridayRemaining=fridayTarget===null?null:Math.max(0,fridayTarget-fri.computed);
+ const remaining=rows.filter(r=>r.p>0&&r.inc==='Trabajo'&&(r.k>today||(r.k===today&&!r.closed)));
+ const next=remaining[0];
+ // The next open day gets an adjusted full-day target; subtract only already completed time for that day.
+ const nextTarget=next?Math.max(0,Math.ceil((target-total+next.w)/remaining.length)):null;
+ const restDaily=next?Math.max(0,nextTarget-next.w):null;
+ const normalDays=rows.filter(r=>r.p>0).length;
+ return {rows,target,total,real,credits,targetToDate,actualToDate,pending,delta:actualToDate-targetToDate,fullDelta:total-target,fridayTarget,fridayRemaining,fridayEstimated:rows.some((r,i)=>i!==4&&r.inc==='Trabajo'&&(r.k>today&&r.p>0||r.k===today&&!r.closed&&r.p>0)),restDaily,nextTarget,next,normalAverage:normalDays?Math.round(target/normalDays):0,remainingCount:remaining.length};
 }
-function cambiarSemana(n){fechaBase.setDate(fechaBase.getDate()+(n*7)); render();}
-function irHoy(){fechaBase=new Date(); render();}
-function copiarSemanaAnterior(){
-let lunes=lunesDe(fechaBase);
-for(let i=0;i<5;i++){ let dest=new Date(lunes); dest.setDate(dest.getDate()+i); let orig=new Date(dest); orig.setDate(orig.getDate()-7); let k1=fmtFecha(orig), k2=fmtFecha(dest); if(datos[k1]) datos[k2]={...datos[k1]}; }
-guardar(); alert('Semana copiada');
+function refreshDayBalances(plan){
+ for(const r of plan.rows){
+  const cardEl=document.getElementById('day-'+r.k);if(!cardEl)continue;
+  const totalEl=cardEl.querySelector('.dayworked');
+  totalEl.textContent=r.inc!=='Trabajo'?r.inc+' · '+minFmt(r.credit)+' computados':minFmt(r.w);
+  const items=cardEl.querySelectorAll('.dayfig');
+  items[0].textContent=minFmt(r.p);
+  items[1].textContent=r.elapsed?minSigned(r.computed-r.p):'—';
+  items[1].className='dayfig '+(r.elapsed?tone(r.computed-r.p):'');
+  items[2].textContent=r.acc===null?'—':minSigned(r.acc);
+  items[2].className='dayfig '+(r.acc===null?'':tone(r.acc));
+ }
 }
-function render(){
-document.getElementById('cfgEntrada').value=cfg.entrada;
-document.getElementById('cfgSalida').value=cfg.salida;
-document.getElementById('cfgComida').value=cfg.comida;
-let hoy=new Date(); document.getElementById('todayLabel').textContent=hoy.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
-let hoyKey=fmtFecha(hoy); let dHoy=datos[hoyKey];
-document.getElementById('todayState').textContent=dHoy&&dHoy.entrada? (dHoy.salida? 'Jornada terminada':'Trabajando'): 'Sin fichar';
-let lunes=lunesDe(fechaBase); document.getElementById('weekLabel').textContent=lunes.toLocaleDateString('es-ES',{day:'numeric',month:'long'});
-let tbody=document.getElementById('tbody'); tbody.innerHTML=''; let totalSem=0;
-let dias=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-for(let i=0;i<7;i++){ let d=new Date(lunes); d.setDate(d.getDate()+i); let k=fmtFecha(d); let r=datos[k]||{entrada:'',salida:'',comida:'',incidencia:'Trabajo'};
-let total=0; if(r.incidencia==='Trabajo' && r.entrada && r.salida){ total=minutosEntre(r.entrada,r.salida) - (r.comida? parseInt(cfg.comida||0):0); total=Math.max(0,total); }
-if(r.incidencia==='Trabajo') totalSem+=total;
-let tr=document.createElement('tr'); tr.innerHTML='<td>'+dias[i]+'<br><span class="small">'+d.toLocaleDateString('es-ES',{day:'numeric',month:'short'})+'</span></td>'
-+'<td><input type="time" value="'+r.entrada+'" onchange="editar(\''+k+'\',\'entrada\',this.value)"></td>'
-+'<td><input type="time" value="'+r.salida+'" onchange="editar(\''+k+'\',\'salida\',this.value)"></td>'
-+'<td><input type="time" value="'+r.comida+'" onchange="editar(\''+k+'\',\'comida\',this.value)"></td>'
-+'<td><select onchange="editar(\''+k+'\',\'incidencia\',this.value)"><option '+(r.incidencia==='Trabajo'?'selected':'')+'>Trabajo</option><option '+(r.incidencia==='Festivo'?'selected':'')+'>Festivo</option><option '+(r.incidencia==='Vacaciones'?'selected':'')+'>Vacaciones</option><option '+(r.incidencia==='Baja'?'selected':'')+'>Baja</option><option '+(r.incidencia==='Permiso'?'selected':'')+'>Permiso</option></select></td>'
-+'<td>'+(r.incidencia!=='Trabajo'? r.incidencia: fmtMin(total))+'</td>';
-tbody.appendChild(tr);
+
+function card(label,value,cls=''){let e=document.createElement('div');e.className='metric '+cls;let a=document.createElement('span');a.textContent=label;let b=document.createElement('strong');b.textContent=value;e.append(a,b);return e}
+function metrics(el,s,period){let pending=Math.max(0,s.target-s.total),delta=s.actualToDate-s.targetToDate;el.replaceChildren(card('Trabajadas'+(s.live?' (incl. hoy)':''),fmt(s.done+s.live)),card('Ausencias computadas',fmt(s.credits)),card('Total computado',fmt(s.total)),card('Objetivo '+({week:'semanal',month:'mensual',year:'anual'}[period]),fmt(s.target)),card('Horas pendientes',fmt(pending),'emphasis'),card('Saldo a fecha de hoy',signed(delta),tone(delta)))}
+function rowField(label,kind,value,onChange,options){let l=document.createElement('label');l.textContent=label;let input=document.createElement(kind==='select'?'select':'input');if(kind==='select'){for(let t of options){let op=document.createElement('option');op.value=t;op.textContent=t;input.append(op)}}else{input.type=kind;if(kind==='number'){input.min='0';input.max='720';input.step='1'}}input.value=value;input.addEventListener('change',()=>onChange(input.value));l.append(input);return l}
+function update(k,field,value){let r={...record(k)};if(field==='pausaMin')value=clamp(value,720);if(field==='comida'&&value&&!timeOK(value))return;if((field==='entrada'||field==='salida')&&value&&!timeOK(value))return;if(field==='salida'&&value&&r.entrada&&mins(value)<mins(r.entrada)){alert('La salida no puede ser anterior a la entrada. Esta aplicación registra jornadas dentro de un mismo día.');render();return}if(field==='entrada'&&value&&r.salida&&mins(value)>mins(r.salida)){alert('La entrada no puede ser posterior a la salida.');render();return}r[field]=value;datos[k]=r;persist();render()}
+function drawWeek(){let end=shift(week,6);$('weekLabel').textContent=fmtDate(week,{day:'numeric',month:'short'})+' – '+fmtDate(end,{day:'numeric',month:'short',year:'numeric'});$('days').replaceChildren();for(let i=0;i<7;i++){let d=shift(week,i),k=key(d),r=record(k),box=document.createElement('article');box.className='day'+(k===key(new Date())?' current':'');box.id='day-'+k;let top=document.createElement('div');top.className='daytop';let label=document.createElement('div');let b=document.createElement('b');b.textContent=days[i]+' ';let small=document.createElement('small');small.textContent=fmtDate(d,{day:'numeric',month:'short'});label.append(b,small);let total=document.createElement('strong');total.className='dayworked';total.textContent=minFmt(worked(r));top.append(label,total);let fields=document.createElement('div');fields.className='dayfields';fields.append(rowField('Entrada','time',r.entrada,v=>update(k,'entrada',v)),rowField('Salida','time',r.salida,v=>update(k,'salida',v)),rowField('Hora comida','time',r.comida,v=>update(k,'comida',v)),rowField('Pausa (min)','number',r.pausaMin,v=>update(k,'pausaMin',v)),rowField('Incidencia','select',r.incidencia,v=>update(k,'incidencia',v),types));let figures=document.createElement('div');figures.className='dayfigs';for(let name of ['Previstos','Saldo diario','Saldo acumulado']){let a=document.createElement('div');let l=document.createElement('span');l.textContent=name;let v=document.createElement('strong');v.className='dayfig';v.textContent='—';a.append(l,v);figures.append(a)}box.append(top,figures,fields);$('days').append(box)}refreshTotals()}
+function reportRow(container,values,heading=false){let row=document.createElement('div');row.className='reportrow'+(heading?' head':'');for(let v of values){let s=document.createElement('span');s.textContent=v;row.append(s)}container.append(row)}
+function monthBounds(y,m){return [new Date(y,m,1,12),new Date(y,m+1,0,12)]}
+function drawMonth(){let [a,b]=monthBounds(month.getFullYear(),month.getMonth());$('monthLabel').textContent=fmtDate(a,{month:'long',year:'numeric'});metrics($('monthStats'),stats(a,b),'month');let e=$('monthRows');e.replaceChildren();reportRow(e,['Día','Trabajadas','Objetivo'],true);for(let d=a;key(d)<=key(b);d=shift(d,1)){let r=record(key(d));let w=worked(r,key(d)===key(new Date())?new Date():null);reportRow(e,[fmtDate(d,{weekday:'short',day:'numeric'}),r.incidencia==='Trabajo'?fmt(w):r.incidencia+' · '+fmt(credited(d)),fmt(planned(d))])}}
+function drawYear(){ $('yearLabel').textContent=String(year);metrics($('yearStats'),stats(new Date(year,0,1,12),new Date(year,11,31,12)),'year');let e=$('yearRows');e.replaceChildren();reportRow(e,['Mes','Computadas','Objetivo'],true);for(let m=0;m<12;m++){let [a,b]=monthBounds(year,m),s=stats(a,b);reportRow(e,[fmtDate(a,{month:'short'}),fmt(s.total),fmt(s.target)])}}
+function refreshTotals(){
+ const w=weekPlan(week), friday=w.rows[4],isPast=key(shift(week,6))<key(new Date());
+ $('weekStats').replaceChildren(
+ card('Trabajados realmente',minFmt(w.real)),card('Ausencias computadas',minFmt(w.credits)),card('Total computado',minFmt(w.total)),card('Objetivo semanal',minFmt(w.target)),
+ card('Pendientes de la semana',minFmt(w.pending),'emphasis'),card('Saldo acumulado hasta hoy',minSigned(w.delta),tone(w.delta)),
+ card('Saldo frente a semana completa',minSigned(w.fullDelta),tone(w.fullDelta)),card('Media diaria prevista',minFmt(w.normalAverage)));
+ $('fridayTarget').textContent=w.fridayTarget===null?'No previsto':minFmt(w.fridayTarget);
+ $('fridaySub').textContent=friday.credit>0?'Jornada cubierta por '+friday.inc.toLowerCase()+'.':w.fridayTarget===null?'El viernes no tiene objetivo asignado.':(w.fridayEstimated?'Previsión: los demás días pendientes cumplen su objetivo habitual.':'Calculado con los registros de los demás días.');
+ $('fridayLeft').textContent=w.fridayRemaining===null?'—':minFmt(w.fridayRemaining);
+ $('fridayLeftLabel').textContent=friday.k<key(new Date())?'Pendientes tras el viernes':'Pendientes del viernes';
+ $('dailyNeeded').textContent=w.restDaily===null?'—':minFmt(w.restDaily);
+ $('dailyNeededLabel').textContent=w.next?'Aún por hacer '+fmtDate(fromKey(w.next.k),{weekday:'long'})+' si repartes el saldo en '+w.remainingCount+' día'+(w.remainingCount===1?'':'s'):'No hay días laborables pendientes en esta semana.';
+ $('nextTarget').textContent=w.nextTarget===null?'—':minFmt(w.nextTarget);
+ $('nextTargetLabel').textContent=w.next?'Objetivo total ajustado para '+fmtDate(fromKey(w.next.k),{weekday:'long'}):'Objetivo ajustado del siguiente día';
+ $('bar').style.width=(w.target?Math.min(100,w.total/w.target*100):100)+'%';
+ $('liveNote').textContent='Saldo diario = tiempo computado (trabajo real + ausencias reconocidas) − objetivo habitual. El saldo acumulado no resta jornadas futuras; el saldo de semana completa sí. Los días pasados sin fichaje cuentan como 0.';
+ refreshDayBalances(w);
 }
-document.getElementById('totalSemana').textContent=fmtMin(totalSem);
-}
-function editar(fecha,campo,valor){ if(!datos[fecha]) datos[fecha]={entrada:'',salida:'',comida:'',incidencia:'Trabajo'}; datos[fecha][campo]=valor; guardar(); }
-function exportCSV(){
-let filas=[['Fecha','Dia','Entrada','Salida','Comida','Incidencia','Total']];
-Object.keys(datos).sort().forEach(k=>{ let r=datos[k]; let t=(r.entrada&&r.salida&&r.incidencia==='Trabajo')? fmtMin(Math.max(0,minutosEntre(r.entrada,r.salida)-(r.comida?cfg.comida:0))): r.incidencia; filas.push([k,'',r.entrada,r.salida,r.comida,r.incidencia,t]); });
-let csv=filas.map(f=>f.join(';')).join('\n'); let blob=new Blob(['\ufeff'+csv],{type:'text/csv'}); let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='control-jornada.csv'; a.click();
-}
-function descargarBackup(){ let blob=new Blob([JSON.stringify({datos,cfg})],{type:'application/json'}); let a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='copia-jornada-'+fmtFecha(new Date())+'.json'; a.click(); }
-function restaurarBackup(e){ let f=e.target.files[0]; if(!f) return; let rd=new FileReader(); rd.onload=()=>{ try{ let j=JSON.parse(rd.result); datos=j.datos||j; cfg=j.cfg||cfg; guardar(); alert('Copia restaurada'); }catch(err){ alert('Archivo no válido'); } }; rd.readAsText(f); }
-function borrarTodo(){ if(confirm('¿Borrar todos los datos? Haz primero una copia JSON')){ datos={}; guardar(); } }
-function tick(){
-let hoyKey=fmtFecha(new Date()); let r=datos[hoyKey]; let el=document.getElementById('liveTimer');
-if(r && r.entrada && !r.salida){ let diff=Date.now()-horaAHoy(r.entrada).getTime(); if(diff>0){ let s=Math.floor(diff/1000); let hh=String(Math.floor(s/3600)).padStart(2,'0'), mm=String(Math.floor((s%3600)/60)).padStart(2,'0'), ss=String(s%60).padStart(2,'0'); el.textContent=hh+':'+mm+':'+ss; return; } }
-if(r && r.entrada && r.salida){ el.textContent=fmtMin(Math.max(0,minutosEntre(r.entrada,r.salida)-(r.comida?cfg.comida:0))); return; }
-el.textContent='00:00:00';
-}
-render(); setInterval(tick,1000); tick();
-</script>
-</body>
-</html>
+function render(){if(tab==='week')drawWeek();if(tab==='month')drawMonth();if(tab==='year')drawYear();if(tab==='settings')drawSettings();tick()}
+function tick(){let now=new Date(),r=record(key(now));$('todayLabel').textContent=fmtDate(now,{weekday:'long',day:'numeric',month:'long'});$('todayMinutes').textContent=minFmt(Math.floor(worked(r,now)));$('todayDelta').textContent=minSigned(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayDelta').className=tone(Math.floor(worked(r,now))+credited(now)-planned(now));$('todayState').textContent=r.incidencia!=='Trabajo'?r.incidencia:r.salida?'Jornada terminada':r.entrada?'Trabajando':'Sin fichar';let seconds=Math.floor(worked(r,now)*60);$('liveTimer').textContent=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':');if(tab==='week')refreshTotals();if(tab==='month'){let [a,b]=monthBounds(month.getFullYear(),month.getMonth());metrics($('monthStats'),stats(a,b),'month')}if(tab==='year')metrics($('yearStats'),stats(new Date(year,0,1,12),new Date(year,11,31,12)),'year')}
+function punch(field){if(loadError)return announce('Primero recupera tus datos.');let n=new Date(),k=key(n),r={...record(k)},t=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');if(r.incidencia!=='Trabajo'&&!confirm('Cambiar la incidencia de hoy a Trabajo?'))return;if(field!=='entrada'&&!r.entrada){alert('Ficha primero la entrada.');return}if(field==='entrada'&&r.salida&&mins(t)>mins(r.salida)){alert('La nueva entrada sería posterior a la salida registrada. Edita el día manualmente.');return}if(field==='salida'&&mins(t)<mins(r.entrada)){alert('Salida anterior a la entrada.');return}if(r[field]&&!confirm('Ya existe un fichaje de '+field+' a las '+r[field]+'. ¿Sustituirlo por '+t+'?'))return;r[field]=t;r.incidencia='Trabajo';if(field==='comida')r.pausaMin=cfg.comida;datos[k]=r;persist();announce('Fichaje de '+field+' registrado a las '+t);render()}
+function drawSettings(){ $('weeklyGoal').value=durationInput(cfg.targets.reduce((a,b)=>a+b,0));$('schedule').replaceChildren();cfg.targets.forEach((v,i)=>{let e=rowField(days[i]+' (h:mm)', 'text',durationInput(v),()=>{});let input=e.querySelector('input');input.placeholder='07:30';input.pattern='[0-9]{1,2}:[0-5][0-9]';input.id='target'+i;input.addEventListener('input',()=>{let targets=days.map((_,j)=>parseDuration($('target'+j)?.value||''));if(targets.every(x=>Number.isFinite(x)&&x<=1440))$('weeklyGoal').value=durationInput(targets.reduce((a,b)=>a+b,0))});$('schedule').append(e)});$('cfgEntrada').value=cfg.entrada;$('cfgSalida').value=cfg.salida;$('cfgComida').value=cfg.comida;$('credit').checked=cfg.credit;let keys=Object.keys(datos).sort();$('historyCount').textContent=keys.length?'Días registrados: '+keys.length+' · '+keys[0]+' a '+keys.at(-1):'Todavía no hay días registrados.'}
+function download(name,content,type){let url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+function csvCell(s){return '"'+String(s??'').replaceAll('"','""')+'"'}
+$('in').onclick=()=>punch('entrada');$('out').onclick=()=>punch('salida');$('meal').onclick=()=>punch('comida');
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(a=>a.setAttribute('aria-selected',String(a===b)));document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==tab);render()});
+$('prevWeek').onclick=()=>{week=shift(week,-7);drawWeek()};$('nextWeek').onclick=()=>{week=shift(week,7);drawWeek()};$('today').onclick=()=>{week=monday(new Date());drawWeek()};
+$('copy').onclick=()=>{if(!confirm('¿Copiar lunes a viernes de la semana anterior? Solo se rellenarán días sin registro.'))return;for(let i=0;i<5;i++){let d=shift(week,i),k=key(d),src=datos[key(shift(d,-7))];if(!datos[k]&&src)datos[k]={...src}}persist();render();announce('Semana copiada sin sobrescribir registros existentes.')};
+$('prevMonth').onclick=()=>{month.setMonth(month.getMonth()-1);drawMonth()};$('nextMonth').onclick=()=>{month.setMonth(month.getMonth()+1);drawMonth()};$('prevYear').onclick=()=>{year--;drawYear()};$('nextYear').onclick=()=>{year++;drawYear()};
+$('applyWeekly').onclick=()=>{let total=parseDuration($('weeklyGoal').value);if(!Number.isInteger(total)||total<0||total>7200){alert('Introduce el objetivo semanal como horas:minutos (por ejemplo, 37:30), entre 00:00 y 120:00.');return}let q=Math.floor(total/5),r=total%5;days.forEach((_,i)=>{$('target'+i).value=durationInput(i<5?q+(i<r?1:0):0)});announce('Objetivo repartido de lunes a viernes. Pulsa Guardar ajustes.')};
+$('saveCfg').onclick=()=>{let targets=days.map((_,i)=>parseDuration($('target'+i).value));if(targets.some(x=>!Number.isFinite(x)||x<0||x>1440)){alert('Introduce cada jornada como horas:minutos, de 00:00 a 24:00.');return}cfg=normalizeCfg({entrada:$('cfgEntrada').value,salida:$('cfgSalida').value,comida:$('cfgComida').value,targets,credit:$('credit').checked});persist();announce('Ajustes guardados.');render()};
+$('backup').onclick=()=>download('copia-jornada-'+key(new Date())+'.json',JSON.stringify({version:2,datos,cfg},null,2),'application/json');
+$('csv').onclick=()=>{let list=[['Fecha','Día','Entrada','Salida','Hora comida','Pausa minutos','Incidencia','Horas trabajadas','Minutos trabajados','Minutos ausencia computada','Minutos computados','Objetivo minutos','Saldo minutos','Ausencias (h/min)','Total computado (h/min)','Objetivo (h/min)','Saldo (h/min)']];for(let k of Object.keys(datos).sort()){let r=datos[k],d=fromKey(k),w=worked(r),p=planned(d);list.push([k,days[(d.getDay()+6)%7],r.entrada,r.salida,r.comida,r.pausaMin,r.incidencia,fmt(w),w,credited(d),w+credited(d),p,w+credited(d)-p,fmt(credited(d)),fmt(w+credited(d)),fmt(p),signed(w+credited(d)-p)])}download('control-jornada-historial.csv','\ufeff'+list.map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv;charset=utf-8')};
+$('print').onclick=()=>{let choice=prompt('¿Qué vista quieres imprimir? Escribe semana, mes o año.','semana');if(choice===null)return;let t={semana:'week',mes:'month',año:'year'}[choice.trim().toLowerCase()];if(!t)return alert('Vista no válida.');document.querySelector('[data-tab='+t+']').click();window.print()};
+$('restore').onclick=()=>$('fileRestore').click();$('fileRestore').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let j=JSON.parse(await f.text()),c=normalizeCfg(j.cfg||cfg),r=normalizeRecords(j.datos??j,c);if(!confirm('¿Restaurar '+Object.keys(r).length+' días? Se sustituirá el historial actual. Haz antes una copia JSON.'))return;datos=r;cfg=c;loadError=false;persist();render();announce('Copia restaurada.')}catch(err){alert('Copia no válida: '+err.message)}finally{e.target.value=''}};
+$('erase').onclick=()=>{if(confirm('¿Borrar todos los registros? Guarda una copia JSON primero.')&&confirm('Confirmar borrado definitivo en este dispositivo.')){datos={};loadError=false;persist();render()}};
+function network(){ $('network').textContent=navigator.onLine?'En línea':'Sin conexión'}addEventListener('online',network);addEventListener('offline',network);network();
+$('offlineStatus').textContent='Versión de un solo archivo: el modo sin conexión requiere el paquete PWA completo.';
+if(loadError){$('saveStatus').textContent='Error de lectura';announce('No se pudo leer el historial; los originales no se sobrescribirán hasta restaurar una copia.')}else persist();render();setInterval(tick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();if(tab==='week'&&!document.activeElement?.matches('input,select'))drawWeek()}});
+</script></body></html>
